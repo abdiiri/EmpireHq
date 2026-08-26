@@ -12,9 +12,11 @@ export interface ChatMessage {
 }
 
 // Multi-turn chat with Empire AI — sends the whole message history each time
-// since the edge function itself is stateless between calls.
-export const chatWithEmpireAI = (messages: ChatMessage[]) =>
-  invokeFunction<{ text: string }>('ai-assist', { kind: 'chat', input: { messages } })
+// since the edge function itself is stateless between calls. `context` is an
+// optional snapshot of the user's real data (tasks/projects/emails/etc) so
+// the model can actually answer questions like "how many projects do I have".
+export const chatWithEmpireAI = (messages: ChatMessage[], context?: string) =>
+  invokeFunction<{ text: string }>('ai-assist', { kind: 'chat', input: { messages, context } })
 
 export const draftEmailReply = (sender: string, originalBody: string, notes?: string) =>
   invokeFunction<{ text: string }>('ai-assist', { kind: 'draft_email_reply', input: { sender, originalBody, notes } })

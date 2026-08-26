@@ -81,7 +81,7 @@ export const AddItemModal: React.FC = () => {
 
   const handleDraftReply = async () => {
     if (!isBackendConfigured) {
-      showToast('Connect Supabase + OPENAI_API_KEY to draft replies with AI — see .env.example')
+      showToast('Connect Supabase + GEMINI_API_KEY to draft replies with AI — see .env.example')
       return
     }
     setAiBusy('email')
@@ -97,7 +97,7 @@ export const AddItemModal: React.FC = () => {
 
   const handleSuggestCaption = async () => {
     if (!isBackendConfigured) {
-      showToast('Connect Supabase + OPENAI_API_KEY to suggest captions with AI — see .env.example')
+      showToast('Connect Supabase + GEMINI_API_KEY to suggest captions with AI — see .env.example')
       return
     }
     setAiBusy('content')

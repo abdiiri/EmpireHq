@@ -18,7 +18,7 @@ const suggestedPrompts = [
   'Give me a content idea for this week',
 ]
 
-// Used only when Supabase + OPENAI_API_KEY aren't configured, so the chat
+// Used only when Supabase + GEMINI_API_KEY aren't configured, so the chat
 // still feels alive in a local/demo setup instead of just erroring out.
 const canned = (question: string, ctx: { tasksLeft: number; unreadEmails: number; onHold: number }): string => {
   const q = question.toLowerCase()
@@ -40,11 +40,63 @@ const canned = (question: string, ctx: { tasksLeft: number; unreadEmails: number
   if (q.includes('content') || q.includes('caption') || q.includes('post') || q.includes('idea')) {
     return "A quick behind-the-scenes post tends to perform well — show a bit of the process behind something you shipped recently, and keep the caption short with a clear hook in the first line."
   }
-  return "I'm running in local/demo mode right now, so my answers are pretty basic — connect Supabase + OPENAI_API_KEY (see .env.example) and I'll actually reason over your real data and give you proper answers."
+  return "I'm running in local/demo mode right now, so my answers are pretty basic — connect Supabase + GEMINI_API_KEY (see .env.example) and I'll actually reason over your real data and give you proper answers."
+}
+
+// Builds a compact plain-text snapshot of the user's real data so Empire AI
+// can answer questions like "how many projects do I have" instead of
+// guessing. Kept short (names/status/counts, not full descriptions) to stay
+// cheap on tokens — trimmed further with slice() caps per section.
+const buildContext = (state: {
+  tasks: ReturnType<typeof useAppState>['tasks']
+  projects: ReturnType<typeof useAppState>['projects']
+  emails: ReturnType<typeof useAppState>['emails']
+  contentItems: ReturnType<typeof useAppState>['contentItems']
+  automations: ReturnType<typeof useAppState>['automations']
+  calendarEvents: ReturnType<typeof useAppState>['calendarEvents']
+}): string => {
+  const { tasks, projects, emails, contentItems, automations, calendarEvents } = state
+  const lines: string[] = []
+
+  lines.push(`PROJECTS (${projects.length} total):`)
+  if (projects.length === 0) lines.push('  (none yet)')
+  projects.slice(0, 40).forEach(p => {
+    const done = (p.checklist || []).filter(c => c.done).length
+    const total = (p.checklist || []).length
+    lines.push(`  - "${p.name}" [${p.status}] ${p.progress}% done (${done}/${total} tasks checked off), deadline: ${p.deadline || 'none'}`)
+  })
+
+  lines.push(`\nTASKS (${tasks.length} total, ${tasks.filter(t => t.status !== 'completed').length} open):`)
+  if (tasks.length === 0) lines.push('  (none yet)')
+  tasks.slice(0, 60).forEach(t => {
+    lines.push(`  - "${t.title}" [${t.status}] priority: ${t.priority}, due: ${t.due || 'none'}, project: ${t.project || 'none'}`)
+  })
+
+  lines.push(`\nEMAILS (${emails.length} total, ${emails.filter(e => e.unread).length} unread):`)
+  emails.slice(0, 30).forEach(e => {
+    lines.push(`  - from ${e.sender}: "${e.subject}" ${e.unread ? '(unread)' : ''}${e.starred ? ' (starred)' : ''}`)
+  })
+
+  lines.push(`\nCONTENT ITEMS (${contentItems.length} total):`)
+  contentItems.slice(0, 30).forEach(c => {
+    lines.push(`  - "${c.title}" on ${c.platform} [${c.status}]`)
+  })
+
+  lines.push(`\nAUTOMATIONS (${automations.length} total, ${automations.filter(a => a.status === 'active').length} active):`)
+  automations.slice(0, 20).forEach(a => {
+    lines.push(`  - "${a.name}" [${a.status}]: ${a.trigger} -> ${a.action}`)
+  })
+
+  lines.push(`\nUPCOMING CALENDAR EVENTS (${calendarEvents.length} total):`)
+  calendarEvents.slice(0, 20).forEach(ev => {
+    lines.push(`  - "${ev.title}" (${ev.type}) on day ${ev.day} at ${ev.time}`)
+  })
+
+  return lines.join('\n')
 }
 
 export const EmpireAIChat: React.FC = () => {
-  const { modal, closeModal, tasks, emails, projects, showToast } = useAppState()
+  const { modal, closeModal, tasks, emails, projects, contentItems, automations, calendarEvents, showToast } = useAppState()
   const [messages, setMessages] = useState<DisplayMessage[]>([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -78,7 +130,8 @@ export const EmpireAIChat: React.FC = () => {
     try {
       if (isBackendConfigured) {
         const history: ChatMessage[] = nextMessages.map(m => ({ role: m.role, content: m.content }))
-        const { text: reply } = await chatWithEmpireAI(history)
+        const context = buildContext({ tasks, projects, emails, contentItems, automations, calendarEvents })
+        const { text: reply } = await chatWithEmpireAI(history, context)
         setMessages(prev => [...prev, { id: ++msgIdCounter, role: 'assistant', content: reply }])
       } else {
         const tasksLeft = tasks.filter(t => t.status !== 'completed').length
@@ -141,7 +194,7 @@ export const EmpireAIChat: React.FC = () => {
 
         {!isBackendConfigured && (
           <div className="px-5 py-2 bg-empire-amber/10 border-b border-empire-amber/20 text-[11px] text-empire-amber flex-shrink-0">
-            Running in local/demo mode — connect Supabase + OPENAI_API_KEY for real AI chat. See .env.example.
+            Running in local/demo mode — connect Supabase + GEMINI_API_KEY for real AI chat. See .env.example.
           </div>
         )}
 
