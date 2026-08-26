@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-primary: #020506;
+    --bg-secondary: #0a0f12;
+    --bg-tertiary: #0e1419;
+    --bg-card: rgba(14, 20, 25, 0.85);
+    --border-subtle: rgba(255, 255, 255, 0.06);
+    --border-green: rgba(34, 197, 94, 0.3);
+    --text-primary: #ffffff;
+    --text-secondary: #9ca3af;
+    --text-muted: #6b7280;
+    --text-dim: #4b5563;
+    --accent-green: #22c55e;
+    --accent-green-bright: #4ade80;
+    --accent-green-glow: rgba(34, 197, 94, 0.4);
+  }
+
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1);
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255,255,255,0.2);
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-empire-bg-card border border-empire-border rounded-2xl p-5 transition-all duration-150 backdrop-blur-xl;
+  }
+  .card:hover {
+    @apply border-empire-border-green shadow-[0_0_20px_rgba(34,197,94,0.06)];
+  }
+
+  .metric-card {
+    @apply bg-empire-bg-card border border-empire-border rounded-2xl p-5 transition-all duration-150 relative overflow-hidden;
+  }
+  .metric-card::before {
+    content: '';
+    @apply absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-empire-green to-transparent opacity-0 transition-opacity duration-150;
+  }
+  .metric-card:hover {
+    @apply border-empire-border-green -translate-y-0.5;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.3), 0 0 20px rgba(34,197,94,0.06);
+  }
+  .metric-card:hover::before {
+    @apply opacity-100;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-empire-green text-empire-bg font-semibold text-sm cursor-pointer border-none outline-none transition-all duration-150;
+  }
+  .btn-primary:hover {
+    @apply bg-empire-green-bright;
+    box-shadow: 0 0 16px rgba(34,197,94,0.3);
+    transform: translateY(-1px);
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-empire-bg-tertiary text-white font-semibold text-sm cursor-pointer border border-empire-border transition-all duration-150;
+  }
+  .btn-secondary:hover {
+    @apply border-empire-border-green text-empire-green;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-transparent text-empire-text-secondary font-semibold text-sm cursor-pointer border border-empire-border transition-all duration-150;
+  }
+  .btn-ghost:hover {
+    @apply border-empire-border-green text-white;
+  }
+}

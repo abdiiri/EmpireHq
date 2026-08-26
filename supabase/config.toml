@@ -1,0 +1,31 @@
+project_id = "empire-hq"
+
+[functions.schedule-post]
+verify_jwt = false
+
+[functions.run-scheduler]
+verify_jwt = false
+
+[functions.publish-meta]
+verify_jwt = false
+
+[functions.publish-youtube]
+verify_jwt = false
+
+[functions.publish-tiktok]
+verify_jwt = false
+
+[functions.oauth-start]
+verify_jwt = false
+
+[functions.oauth-callback]
+verify_jwt = false
+
+[functions.analytics-sync]
+verify_jwt = false
+
+[functions.ai-assist]
+verify_jwt = false
+
+[functions.automations-run]
+verify_jwt = false
