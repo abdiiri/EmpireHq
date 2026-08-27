@@ -1,6 +1,6 @@
 // @ts-nocheck — Deno edge function
 // POST { kind: 'ask' | 'draft_email_reply' | 'suggest_caption', input: {...} }
-// A thin proxy to the OpenAI API so the OPENAI_API_KEY never has to
+// A thin proxy to the Google Gemini API so the GEMINI_API_KEY never has to
 // touch the browser. Swap the model or endpoint here if you'd rather use a
 // different provider — the frontend only ever talks to this function.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4'
@@ -70,8 +70,8 @@ Deno.serve(async (req: Request) => {
   if (preflight) return preflight
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
 
-  const apiKey = Deno.env.get('OPENAI_API_KEY')
-  if (!apiKey) return json({ error: 'OPENAI_API_KEY is not set — add it with `supabase secrets set`.' }, 400)
+  const apiKey = Deno.env.get('GEMINI_API_KEY')
+  if (!apiKey) return json({ error: 'GEMINI_API_KEY is not set — add it with `supabase secrets set`.' }, 400)
 
   const { kind, input } = await req.json().catch(() => ({ kind: 'ask', input: {} }))
   const isChat = kind === 'chat'
@@ -81,23 +81,37 @@ Deno.serve(async (req: Request) => {
 
   if (isChat && messages.length === 0) return json({ error: 'No messages provided.' }, 400)
 
-  try {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        max_tokens: 600,
-        messages: [{ role: 'system', content: systemPromptFor(kind) }, ...messages],
-      }),
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data?.error?.message ?? 'OpenAI API request failed')
+  // Gemini has no "assistant" role — it calls it "model" — and takes
+  // { parts: [{ text }] } instead of a plain content string.
+  const geminiContents = messages.map(m => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: m.content }],
+  }))
 
-    const text = (data.choices?.[0]?.message?.content ?? '').trim()
+  try {
+    const model = 'gemini-3.6-flash'
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPromptFor(kind) }] },
+          contents: geminiContents,
+          generationConfig: { maxOutputTokens: 600 },
+        }),
+      },
+    )
+    const data = await res.json()
+    if (!res.ok) throw new Error(data?.error?.message ?? 'Gemini API request failed')
+
+    const text = (data.candidates?.[0]?.content?.parts ?? [])
+      .map((p: any) => p.text ?? '')
+      .join('')
+      .trim()
 
     const db = supabaseAdmin()
     const logPrompt = isChat ? (messages[messages.length - 1]?.content ?? '') : messages[0].content
