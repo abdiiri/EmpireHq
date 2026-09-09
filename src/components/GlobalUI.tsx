@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { useAppState, ModalType } from '../state/AppState'
-import { CheckIcon, XIcon, SparklesIcon, PlusIcon } from './Icons'
+import { CheckIcon, XIcon, SparklesIcon, PlusIcon, UploadIcon, TrashIcon } from './Icons'
 import { isBackendConfigured, draftEmailReply, suggestCaption, schedulePost, listComments, addComment, subscribeToComments } from '../lib/backend'
+import { supabase } from '../lib/supabaseClient'
+import { WEEKDAY_LABELS, toISODate, todayDate } from '../lib/taskDates'
 
 export const ToastHost: React.FC = () => {
   const { toasts } = useAppState()
@@ -33,10 +35,10 @@ const Field: React.FC<{ label: React.ReactNode; children: React.ReactNode }> = (
 
 const defaultsFor = (type: ModalType): Record<string, any> => {
   switch (type) {
-    case 'task': return { title: '', category: 'Work', priority: 'medium', due: 'Today', project: '', parentId: null, dependsOn: [], recurrence: 'none' }
+    case 'task': return { title: '', category: 'Work', priority: 'medium', due: 'Today', project: '', parentId: null, dependsOn: [], recurrence: 'none', recurrenceDays: [] }
     case 'project': return { name: '', description: '', deadline: '', icon: '🚀', checklist: [] }
-    case 'event': return { title: '', day: 21, time: '', duration: '30 min', type: 'meeting', recurrence: 'none' }
-    case 'content': return { title: '', category: 'Work', platform: 'youtube', status: 'draft', caption: '', scheduledAt: '' }
+    case 'event': return { title: '', day: todayDate().getDate(), startDate: toISODate(todayDate()), endDate: '', time: '', duration: '30 min', type: 'meeting', recurrence: 'none', recurrenceDays: [] }
+    case 'content': return { title: '', category: 'Work', platform: 'youtube', status: 'draft', caption: '', scheduledAt: '', mediaUrl: '' }
     case 'automation': return { name: '', trigger: '', action: '' }
     case 'email': return { to: '', subject: '', message: '', inReplyTo: null }
     default: return {}
@@ -59,11 +61,40 @@ const recurrenceOptions = [
   { value: 'monthly', label: 'Monthly' },
 ]
 
+// The rest of the app stores/display event times as "h:mm AM/PM" (e.g.
+// "4:00 PM" — see the sidebar's `event.time.split(' ')`), but a native
+// <input type="time"> works in 24-hour "HH:MM". These convert between the
+// two so the picker can drive the same stored format without touching
+// anything else that reads event.time.
+const to12HourTime = (value: string): string => {
+  if (!value) return ''
+  const [hStr, mStr] = value.split(':')
+  let h = Number(hStr)
+  if (Number.isNaN(h)) return ''
+  const period = h >= 12 ? 'PM' : 'AM'
+  h = h % 12
+  if (h === 0) h = 12
+  return `${h}:${mStr ?? '00'} ${period}`
+}
+
+const to24HourTime = (value: string): string => {
+  if (!value) return ''
+  const match = value.trim().match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])$/)
+  if (!match) return ''
+  const [, hStr, mStr, period] = match
+  let h = Number(hStr) % 12
+  if (period.toUpperCase() === 'PM') h += 12
+  return `${String(h).padStart(2, '0')}:${mStr}`
+}
+
 export const AddItemModal: React.FC = () => {
-  const { modal, modalPrefill, closeModal, tasks, addTask, addProject, addEvent, addContentItem, addAutomation, sendEmail, showToast } = useAppState()
+  const { modal, modalPrefill, closeModal, tasks, addTask, updateTask, deleteTask, addProject, addEvent, updateEvent, deleteEvent, addContentItem, addAutomation, sendEmail, showToast } = useAppState()
   const [form, setForm] = useState<any>(null)
   const [aiBusy, setAiBusy] = useState<string | null>(null)
   const [newChecklistItem, setNewChecklistItem] = useState('')
+  const [mediaUploading, setMediaUploading] = useState(false)
+  const [mediaFileName, setMediaFileName] = useState('')
+  const [mediaError, setMediaError] = useState('')
 
   useEffect(() => {
     if (modal && modal !== 'ai') {
@@ -72,6 +103,9 @@ export const AddItemModal: React.FC = () => {
       setForm(null)
     }
     setNewChecklistItem('')
+    setMediaUploading(false)
+    setMediaFileName('')
+    setMediaError('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modal])
 
@@ -81,7 +115,7 @@ export const AddItemModal: React.FC = () => {
 
   const handleDraftReply = async () => {
     if (!isBackendConfigured) {
-      showToast('Connect Supabase + GEMINI_API_KEY to draft replies with AI — see .env.example')
+      showToast('Connect Supabase + ANTHROPIC_API_KEY to draft replies with AI — see .env.example')
       return
     }
     setAiBusy('email')
@@ -97,7 +131,7 @@ export const AddItemModal: React.FC = () => {
 
   const handleSuggestCaption = async () => {
     if (!isBackendConfigured) {
-      showToast('Connect Supabase + GEMINI_API_KEY to suggest captions with AI — see .env.example')
+      showToast('Connect Supabase + ANTHROPIC_API_KEY to suggest captions with AI — see .env.example')
       return
     }
     setAiBusy('content')
@@ -110,6 +144,36 @@ export const AddItemModal: React.FC = () => {
     } finally {
       setAiBusy(null)
     }
+  }
+
+  const handleMediaFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setMediaError('')
+    if (!isBackendConfigured || !supabase) {
+      setMediaError('Connect Supabase to upload media — see .env.example')
+      return
+    }
+    setMediaUploading(true)
+    try {
+      const path = `${Date.now()}-${file.name}`
+      const { error } = await supabase.storage.from('content-media').upload(path, file)
+      if (error) throw error
+      const { data } = supabase.storage.from('content-media').getPublicUrl(path)
+      set('mediaUrl', data.publicUrl)
+      setMediaFileName(file.name)
+    } catch (err) {
+      setMediaError(`Upload failed: ${err instanceof Error ? err.message : 'unknown error'}`)
+    } finally {
+      setMediaUploading(false)
+    }
+  }
+
+  const clearMediaFile = () => {
+    set('mediaUrl', '')
+    setMediaFileName('')
+    setMediaError('')
   }
 
   const addChecklistDraftItem = () => {
@@ -131,20 +195,37 @@ export const AddItemModal: React.FC = () => {
     })
   }
 
+  const toggleRecurrenceDay = (day: number) => {
+    setForm((f: any) => {
+      const current: number[] = f.recurrenceDays || []
+      const next = current.includes(day) ? current.filter(d => d !== day) : [...current, day]
+      return { ...f, recurrenceDays: next }
+    })
+  }
+
   // Candidate tasks for "subtask of" / "depends on" — top-level tasks only,
   // and excluding the task itself when editing (not applicable on create).
   const parentCandidates = tasks.filter(t => !t.parentId)
   const dependencyCandidates = tasks.filter(t => t.id !== form.parentId && t.status !== 'completed')
 
+  const isEditingTask = modal === 'task' && form.id != null
+  const isEditingEvent = modal === 'event' && form.id != null
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (modal === 'task') addTask(form)
+    if (modal === 'task') {
+      if (isEditingTask) updateTask(form.id, form)
+      else addTask(form)
+    }
     if (modal === 'project') addProject(form)
-    if (modal === 'event') addEvent(form)
+    if (modal === 'event') {
+      if (isEditingEvent) updateEvent(form.id, form)
+      else addEvent(form)
+    }
     if (modal === 'content') {
       addContentItem(form)
       if (form.scheduledAt && isBackendConfigured) {
-        schedulePost({ title: form.title, caption: form.caption, platforms: [form.platform], scheduledAt: new Date(form.scheduledAt).toISOString() })
+        schedulePost({ title: form.title, caption: form.caption, mediaUrl: form.mediaUrl || undefined, platforms: [form.platform], scheduledAt: new Date(form.scheduledAt).toISOString() })
           .catch((err) => showToast(`Couldn't write to the real scheduling pipeline: ${err instanceof Error ? err.message : 'unknown error'}`))
       }
     }
@@ -159,7 +240,7 @@ export const AddItemModal: React.FC = () => {
       <form onSubmit={handleSubmit} className="relative z-10 w-full max-w-md card animate-fade-in-scale space-y-3">
         <div className="flex items-center justify-between mb-1">
           <div>
-            <h3 className="text-sm font-bold text-white">{titles[modal]}</h3>
+            <h3 className="text-sm font-bold text-white">{isEditingTask ? 'Edit Task' : isEditingEvent ? 'Edit Event' : titles[modal]}</h3>
             {modal === 'email' && form.inReplyTo != null && (
               <p className="text-[11px] text-empire-green mt-0.5">Replying in thread — your reply will appear below the message</p>
             )}
@@ -186,13 +267,33 @@ export const AddItemModal: React.FC = () => {
                 </select>
               </Field>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Due"><input value={form.due} onChange={e => set('due', e.target.value)} className={inputCls} placeholder="Today" /></Field>
-              <Field label="Project"><input value={form.project} onChange={e => set('project', e.target.value)} className={inputCls} placeholder="Empire HQ" /></Field>
-            </div>
+            {(() => {
+              const hasWeekdayRecurrence = form.recurrence === 'weekly' && (form.recurrenceDays || []).length > 0
+              return (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Due">
+                    <input
+                      value={hasWeekdayRecurrence ? 'Set by repeat days below' : form.due}
+                      onChange={e => set('due', e.target.value)}
+                      className={inputCls + (hasWeekdayRecurrence ? ' opacity-50 cursor-not-allowed' : '')}
+                      placeholder="Today"
+                      disabled={hasWeekdayRecurrence}
+                    />
+                  </Field>
+                  <Field label="Project"><input value={form.project} onChange={e => set('project', e.target.value)} className={inputCls} placeholder="Empire HQ" /></Field>
+                </div>
+              )
+            })()}
             <div className="grid grid-cols-2 gap-3">
               <Field label="Repeat">
-                <select value={form.recurrence} onChange={e => set('recurrence', e.target.value)} className={inputCls}>
+                <select
+                  value={form.recurrence}
+                  onChange={e => {
+                    const value = e.target.value
+                    setForm((f: any) => ({ ...f, recurrence: value, recurrenceDays: value === 'weekly' ? (f.recurrenceDays || []) : [] }))
+                  }}
+                  className={inputCls}
+                >
                   {recurrenceOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </Field>
@@ -203,6 +304,35 @@ export const AddItemModal: React.FC = () => {
                 </select>
               </Field>
             </div>
+            {form.recurrence === 'weekly' && (
+              <Field label="Repeat on">
+                <div className="flex gap-1.5">
+                  {WEEKDAY_LABELS.map((label, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => toggleRecurrenceDay(idx)}
+                      className={`w-8 h-8 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                        (form.recurrenceDays || []).includes(idx)
+                          ? 'bg-empire-green text-empire-bg border-empire-green'
+                          : 'bg-empire-bg-tertiary border-empire-border text-empire-text-muted hover:border-empire-border-green'
+                      }`}
+                    >
+                      {label[0]}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-empire-text-dim mt-1.5">
+                  {(form.recurrenceDays || []).length > 0
+                    ? `Starts today (won't show on earlier days) and repeats every ${(form.recurrenceDays as number[])
+                        .slice()
+                        .sort((a, b) => a - b)
+                        .map(d => WEEKDAY_LABELS[d])
+                        .join(', ')}.`
+                    : 'Pick at least one day — or leave none picked to just use the Due date above.'}
+                </p>
+              </Field>
+            )}
             {dependencyCandidates.length > 0 && (
               <Field label="Depends on (must complete first)">
                 <div className="max-h-28 overflow-y-auto rounded-lg border border-empire-border bg-empire-bg-tertiary p-2 space-y-1.5">
@@ -264,27 +394,98 @@ export const AddItemModal: React.FC = () => {
         {modal === 'event' && (
           <>
             <Field label="Title"><input required autoFocus value={form.title} onChange={e => set('title', e.target.value)} className={inputCls} /></Field>
+            {(() => {
+              const isRecurring = form.recurrence && form.recurrence !== 'none'
+              return (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label={isRecurring ? 'Starts on' : 'Date'}>
+                    <input
+                      required
+                      type="date"
+                      value={form.startDate || ''}
+                      onChange={e => {
+                        const value = e.target.value
+                        setForm((f: any) => ({
+                          ...f,
+                          startDate: value,
+                          day: value ? Number(value.split('-')[2]) : f.day,
+                        }))
+                      }}
+                      className={inputCls}
+                    />
+                  </Field>
+                  <Field label="Type">
+                    <select value={form.type} onChange={e => set('type', e.target.value)} className={inputCls}>
+                      {['meeting', 'content', 'call', 'review'].map(c => <option key={c}>{c}</option>)}
+                    </select>
+                  </Field>
+                </div>
+              )
+            })()}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Day">
-                <select value={form.day} onChange={e => set('day', e.target.value)} className={inputCls}>
-                  {[19, 20, 21, 22, 23, 24, 25].map(d => <option key={d} value={d}>May {d}</option>)}
-                </select>
+              <Field label="Time">
+                <input
+                  required
+                  type="time"
+                  value={to24HourTime(form.time)}
+                  onChange={e => set('time', to12HourTime(e.target.value))}
+                  className={inputCls}
+                />
               </Field>
-              <Field label="Type">
-                <select value={form.type} onChange={e => set('type', e.target.value)} className={inputCls}>
-                  {['meeting', 'content', 'call', 'review'].map(c => <option key={c}>{c}</option>)}
-                </select>
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Time"><input required value={form.time} onChange={e => set('time', e.target.value)} className={inputCls} placeholder="4:00 PM" /></Field>
               <Field label="Duration"><input value={form.duration} onChange={e => set('duration', e.target.value)} className={inputCls} placeholder="30 min" /></Field>
             </div>
             <Field label="Repeat">
-              <select value={form.recurrence} onChange={e => set('recurrence', e.target.value)} className={inputCls}>
+              <select
+                value={form.recurrence}
+                onChange={e => {
+                  const value = e.target.value
+                  setForm((f: any) => ({ ...f, recurrence: value, recurrenceDays: value === 'weekly' ? (f.recurrenceDays || []) : [], endDate: value === 'none' ? '' : f.endDate }))
+                }}
+                className={inputCls}
+              >
                 {recurrenceOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </Field>
+            {form.recurrence !== 'none' && (
+              <Field label="Ends on (optional)">
+                <input
+                  type="date"
+                  value={form.endDate || ''}
+                  min={form.startDate || undefined}
+                  onChange={e => set('endDate', e.target.value)}
+                  className={inputCls}
+                />
+              </Field>
+            )}
+            {form.recurrence === 'weekly' && (
+              <Field label="Repeat on">
+                <div className="flex gap-1.5">
+                  {WEEKDAY_LABELS.map((label, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => toggleRecurrenceDay(idx)}
+                      className={`w-8 h-8 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                        (form.recurrenceDays || []).includes(idx)
+                          ? 'bg-empire-green text-empire-bg border-empire-green'
+                          : 'bg-empire-bg-tertiary border-empire-border text-empire-text-muted hover:border-empire-border-green'
+                      }`}
+                    >
+                      {label[0]}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-empire-text-dim mt-1.5">
+                  {(form.recurrenceDays || []).length > 0
+                    ? `Repeats every ${(form.recurrenceDays as number[])
+                        .slice()
+                        .sort((a, b) => a - b)
+                        .map(d => WEEKDAY_LABELS[d])
+                        .join(', ')}, starting ${form.startDate || 'the date above'}${form.endDate ? ` through ${form.endDate}` : ''}.`
+                    : 'Pick at least one day to repeat on, or leave none picked to use a single date instead.'}
+                </p>
+              </Field>
+            )}
           </>
         )}
 
@@ -303,6 +504,23 @@ export const AddItemModal: React.FC = () => {
                 </select>
               </Field>
             </div>
+            <Field label="Media (video/image, optional)">
+              {form.mediaUrl ? (
+                <div className="flex items-center justify-between h-9 bg-empire-bg-tertiary border border-empire-border rounded-lg px-3 text-sm text-white">
+                  <span className="truncate">{mediaFileName || 'File uploaded'}</span>
+                  <button type="button" onClick={clearMediaFile} className="text-empire-text-muted hover:text-white flex-shrink-0 ml-2 cursor-pointer">
+                    <XIcon size={13} />
+                  </button>
+                </div>
+              ) : (
+                <label className={inputCls + ' flex items-center gap-2 cursor-pointer text-empire-text-muted hover:text-empire-text-secondary' + (mediaUploading ? ' opacity-60 pointer-events-none' : '')}>
+                  <UploadIcon size={14} />
+                  {mediaUploading ? 'Uploading…' : 'Choose video or image'}
+                  <input type="file" accept="video/*,image/*" className="hidden" onChange={handleMediaFileChosen} disabled={mediaUploading} />
+                </label>
+              )}
+              {mediaError && <p className="text-[11px] text-empire-amber mt-1">{mediaError}</p>}
+            </Field>
             <Field label={<span className="flex items-center justify-between w-full">Caption
               <button type="button" onClick={handleSuggestCaption} disabled={aiBusy === 'content'} className="text-[11px] text-empire-green hover:text-empire-green-bright flex items-center gap-1 disabled:opacity-50 cursor-pointer">
                 <SparklesIcon size={11} /> {aiBusy === 'content' ? 'Writing…' : 'Suggest with AI'}
@@ -315,6 +533,9 @@ export const AddItemModal: React.FC = () => {
             </Field>
             {!isBackendConfigured && form.scheduledAt && (
               <p className="text-[11px] text-empire-amber -mt-1.5">Supabase isn't connected — this will only show up locally, not actually publish. See .env.example.</p>
+            )}
+            {form.scheduledAt && !form.mediaUrl && (form.platform === 'tiktok' || form.platform === 'youtube') && (
+              <p className="text-[11px] text-empire-amber -mt-1.5">{form.platform === 'tiktok' ? 'TikTok' : 'YouTube'} requires a video — this post will fail to publish without media attached.</p>
             )}
           </>
         )}
@@ -346,6 +567,20 @@ export const AddItemModal: React.FC = () => {
         <div className="flex gap-2 pt-2">
           <button type="submit" className="btn-primary flex-1 justify-center">Save</button>
           <button type="button" onClick={closeModal} className="btn-ghost flex-1 justify-center">Cancel</button>
+          {(isEditingTask || isEditingEvent) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isEditingTask) deleteTask(form.id)
+                if (isEditingEvent) deleteEvent(form.id)
+                closeModal()
+              }}
+              title={isEditingTask ? 'Delete task' : 'Delete event'}
+              className="w-9 flex-shrink-0 rounded-lg border border-empire-red/30 text-empire-red hover:bg-empire-red/10 transition-all flex items-center justify-center cursor-pointer"
+            >
+              <TrashIcon size={14} />
+            </button>
+          )}
         </div>
       </form>
     </div>

@@ -88,21 +88,37 @@ Deno.serve(async (req: Request) => {
         continue
       }
       const { ok, data } = await callFunction(fnName, { postId: post.id, platform })
-      if (ok && data?.externalPostId) {
+      if (ok && data?.status === 'pending' && data?.externalPostId) {
+        // Accepted by the platform but not confirmed live yet (TikTok's
+        // PULL_FROM_URL is async) — check-publish-status will resolve this.
+        await db.from('post_publish_results')
+          .update({ status: 'processing', external_post_id: data.externalPostId })
+          .eq('post_id', post.id).eq('platform', platform)
+        outcomes.push({ platform, ok: true, pending: true })
+      } else if (ok && data?.externalPostId) {
         await db.from('post_publish_results')
           .update({ status: 'published', external_post_id: data.externalPostId, published_at: new Date().toISOString() })
           .eq('post_id', post.id).eq('platform', platform)
-        outcomes.push({ platform, ok: true })
+        outcomes.push({ platform, ok: true, pending: false })
       } else {
         await db.from('post_publish_results')
           .update({ status: 'failed', error: data?.error ?? 'Unknown publish error' })
           .eq('post_id', post.id).eq('platform', platform)
-        outcomes.push({ platform, ok: false })
+        outcomes.push({ platform, ok: false, pending: false })
       }
     }
 
+    const anyPending = outcomes.some(o => o.pending)
     const allOk = outcomes.every(o => o.ok)
     const anyOk = outcomes.some(o => o.ok)
+
+    if (anyPending && allOk) {
+      // Leave the post in 'posting' — check-publish-status will roll it up
+      // to 'published'/'failed' once TikTok confirms the real outcome.
+      processed += 1
+      continue
+    }
+
     const finalStatus = allOk ? 'published' : anyOk ? 'failed' : 'failed'
     const errorSummary = allOk ? null : `Failed on: ${outcomes.filter(o => !o.ok).map(o => o.platform).join(', ')}`
 

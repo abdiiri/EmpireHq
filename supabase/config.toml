@@ -6,6 +6,9 @@ verify_jwt = false
 [functions.run-scheduler]
 verify_jwt = false
 
+[functions.check-publish-status]
+verify_jwt = false
+
 [functions.publish-meta]
 verify_jwt = false
 
@@ -19,6 +22,12 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.oauth-callback]
+verify_jwt = false
+
+[functions.fetch-gmail-messages]
+verify_jwt = false
+
+[functions.fetch-gmail-message-body]
 verify_jwt = false
 
 [functions.analytics-sync]

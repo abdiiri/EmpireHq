@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CrownGlowIcon, TrendingUpIcon, CheckIcon, ClockIcon, MailIcon, VideoIcon, RocketIcon, CheckSquareIcon, CalendarIcon, BarChart3Icon, ZapIcon, PlusIcon, SparklesIcon } from '../components/Icons'
-import { calendarWeekDays, calendarDays, user } from '../data/mockData'
+import { calendarWeekDays, calendarDays, user as mockUser } from '../data/mockData'
 import { useAppState, Task } from '../state/AppState'
+import { useAuth } from '../state/AuthContext'
+import { getTaskDue } from '../lib/taskDates'
 import { isBackendConfigured, listRecentActivity, subscribeToActivity } from '../lib/backend'
 import { QuickActionMenuItems } from '../components/Layout'
 
@@ -100,7 +102,7 @@ const FocusItem: React.FC<{ task: Task; onToggle: () => void }> = ({ task, onTog
           <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${priorityColors[task.priority] || priorityColors.low}`}>
             {task.priority}
           </span>
-          <span className="text-[11px] text-empire-text-dim">{task.due === 'Today' ? 'Due today' : task.due}</span>
+          <span className="text-[11px] text-empire-text-dim">{getTaskDue(task) === 'Today' ? 'Due today' : getTaskDue(task)}</span>
         </div>
       </div>
     </div>
@@ -179,6 +181,8 @@ const relativeTime = (iso: string) => {
 const HomePage: React.FC = () => {
   const navigate = useNavigate()
   const { tasks, projects, contentItems, calendarEvents, emails, automations, toggleTask, openModal } = useAppState()
+  const { authUser } = useAuth()
+  const displayName = authUser?.name || mockUser.name
   const [quickOpen, setQuickOpen] = useState(false)
   const [liveActivity, setLiveActivity] = useState<{ id: number | string; type: string; text: string; detail: string; time: string }[] | null>(null)
 
@@ -199,6 +203,23 @@ const HomePage: React.FC = () => {
     })
     return () => { cancelled = true; unsubscribe() }
   }, [])
+
+  // Spoken welcome greeting using the browser's free, built-in text-to-speech
+  // (SpeechSynthesis) — no API key, no cost, no network call. Fires every
+  // time this page mounts — i.e. every full page reload, and every time you
+  // navigate back to the dashboard from another route.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    // Cancel any greeting still queued/speaking from a previous mount (e.g.
+    // fast route in/out) so utterances don't stack up and speak on top of
+    // each other.
+    window.speechSynthesis.cancel()
+    const firstName = displayName.split(' ')[0]
+    const utterance = new SpeechSynthesisUtterance(`Hi ${firstName}, welcome. What should we do today?`)
+    utterance.rate = 1
+    utterance.pitch = 1
+    window.speechSynthesis.speak(utterance)
+  }, [displayName])
 
   // ── Real, computed replacements for what used to be hardcoded demo numbers ──
   const completedTasks = tasks.filter(t => t.status === 'completed').length
@@ -234,7 +255,7 @@ const HomePage: React.FC = () => {
     .filter(t => t.status !== 'completed')
     .sort((a, b) => {
       const order: Record<string, number> = { high: 0, medium: 1, low: 2 }
-      const dueScore = (t: Task) => (t.due === 'Today' ? 0 : 1)
+      const dueScore = (t: Task) => (getTaskDue(t) === 'Today' ? 0 : 1)
       return dueScore(a) - dueScore(b) || (order[a.priority] ?? 3) - (order[b.priority] ?? 3)
     })
     .slice(0, 4)
@@ -276,7 +297,7 @@ const HomePage: React.FC = () => {
         <div className="grid grid-cols-2 gap-10 items-center relative z-10">
           <div>
             <div className="text-sm text-empire-green font-semibold mb-2 flex items-center gap-1.5">
-              Good morning, {user.name.split(' ')[0]} <span className="text-base">👋</span>
+              Good morning, {displayName.split(' ')[0]} <span className="text-base">👋</span>
             </div>
             <h2 className="text-4xl font-extrabold leading-[1.15] mb-2.5 bg-gradient-to-br from-white to-gray-400 bg-clip-text text-transparent">
               Time to build<br />your empire.

@@ -79,6 +79,26 @@ Deno.serve(async (req: Request) => {
         externalAccountId = ig?.instagram_business_account?.id ?? ''
         tokenData.access_token = page?.access_token ?? tokenData.access_token
       }
+    } else if (platform === 'gmail') {
+      const res = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: Deno.env.get('GOOGLE_CLIENT_ID') ?? '',
+          client_secret: Deno.env.get('GOOGLE_CLIENT_SECRET') ?? '',
+          redirect_uri: redirectUri(),
+          grant_type: 'authorization_code',
+        }),
+      })
+      tokenData = await res.json()
+      if (!res.ok) throw new Error(tokenData?.error_description ?? 'Google token exchange failed')
+
+      const profileRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      })
+      const profile = await profileRes.json()
+      externalAccountId = profile?.emailAddress ?? ''
     } else if (platform === 'tiktok') {
       const res = await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
         method: 'POST',

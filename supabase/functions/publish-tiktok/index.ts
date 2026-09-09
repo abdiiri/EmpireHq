@@ -4,6 +4,13 @@
 // the video directly from media_url. Until your app passes TikTok's audit
 // for direct posting, videos land in the creator's inbox as a draft instead
 // of publishing immediately — that's a TikTok-side restriction, not a bug.
+//
+// IMPORTANT: TikTok's /init endpoint returning "ok" only means TikTok has
+// QUEUED the video for download + processing — not that it has actually
+// posted. This function returns status: 'pending' with TikTok's publish_id;
+// the check-publish-status function polls TikTok's real status endpoint
+// later and only then confirms success or failure. Do NOT treat a response
+// from this function as confirmation the video is live on TikTok.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4'
 
 const supabaseAdmin = () =>
@@ -65,7 +72,9 @@ Deno.serve(async (req: Request) => {
     if (!res.ok || data?.error?.code !== 'ok') {
       throw new Error(data?.error?.message ?? `TikTok publish failed (${res.status})`)
     }
-    return json({ externalPostId: data.data?.publish_id })
+    // TikTok only confirms it has QUEUED the video here — actual success is
+    // determined later by check-publish-status polling TikTok directly.
+    return json({ externalPostId: data.data?.publish_id, status: 'pending' })
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : String(e) }, 500)
   }

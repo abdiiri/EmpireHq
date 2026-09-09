@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
-import { PlusIcon, CheckIcon, ClockIcon, TrendingUpIcon, RocketIcon, MailIcon, VideoIcon, CalendarIcon, GripVerticalIcon, LockIcon, RepeatIcon, CornerDownRightIcon, MessageSquareIcon } from '../components/Icons'
+import { PlusIcon, CheckIcon, ClockIcon, TrendingUpIcon, RocketIcon, MailIcon, VideoIcon, CalendarIcon, GripVerticalIcon, LockIcon, RepeatIcon, CornerDownRightIcon, MessageSquareIcon, PencilIcon, TrashIcon } from '../components/Icons'
 import { useAppState, Task } from '../state/AppState'
+import { getTaskDue, WEEKDAY_LABELS } from '../lib/taskDates'
 
 const priorityColors: Record<string, { bg: string; text: string }> = {
   high: { bg: 'bg-empire-red/15', text: 'text-empire-red' },
@@ -69,16 +70,17 @@ const recurrenceLabels: Record<string, string> = {
 }
 
 const TasksPage: React.FC = () => {
-  const { tasks: taskList, toggleTask, addTask, openModal, reorderTasks, openComments } = useAppState()
+  const { tasks: taskList, toggleTask, addTask, openModal, reorderTasks, openComments, deleteTask } = useAppState()
   const [activeTab, setActiveTab] = useState('all-tasks')
   const [draggedId, setDraggedId] = useState<number | null>(null)
   const [dragOverId, setDragOverId] = useState<number | null>(null)
   const tabs = ['All Tasks', 'My Tasks', 'Today', 'This Week', 'Overdue']
 
   const filteredTasks = taskList.filter(task => {
-    if (activeTab === 'today') return task.due === 'Today'
-    if (activeTab === 'this-week') return task.due !== 'Today'
-    if (activeTab === 'overdue') return task.due === 'May 20'
+    const due = getTaskDue(task)
+    if (activeTab === 'today') return due === 'Today'
+    if (activeTab === 'this-week') return due !== 'Today'
+    if (activeTab === 'overdue') return due === 'May 20'
     return true
   })
 
@@ -88,12 +90,13 @@ const TasksPage: React.FC = () => {
     inProgress: taskList.filter(t => t.status === 'in-progress').length,
     pending: taskList.filter(t => t.status === 'pending').length,
   }
-  const dueTodayCount = taskList.filter(t => t.status !== 'completed' && t.due === 'Today').length
+  const dueTodayCount = taskList.filter(t => t.status !== 'completed' && getTaskDue(t) === 'Today').length
   // This demo's "today" is May 21 (see CalendarPage) — a "May N" due date before
   // that is overdue. Dates outside the demo's May range aren't treated as overdue.
   const overdueCount = taskList.filter(t => {
-    if (t.status === 'completed' || t.due === 'Today') return false
-    const match = t.due.match(/^May (\d+)$/)
+    const due = getTaskDue(t)
+    if (t.status === 'completed' || due === 'Today') return false
+    const match = due.match(/^May (\d+)$/)
     return match ? Number(match[1]) < 21 : false
   }).length
 
@@ -198,6 +201,8 @@ const TasksPage: React.FC = () => {
                     onToggle={() => toggleTask(task.id)}
                     onAddSubtask={() => openModal('task', { parentId: task.id, project: task.project })}
                     onOpenComments={() => openComments('task', task.id, task.title)}
+                    onEdit={() => openModal('task', task)}
+                    onDelete={() => deleteTask(task.id)}
                     onDragStart={(e) => handleDragStart(e, task.id)}
                     onDragOver={(e) => handleDragOver(e, task.id)}
                     onDrop={(e) => handleDrop(e, task.id)}
@@ -214,6 +219,8 @@ const TasksPage: React.FC = () => {
                       dragOverId={dragOverId}
                       onToggle={() => toggleTask(sub.id)}
                       onOpenComments={() => openComments('task', sub.id, sub.title)}
+                      onEdit={() => openModal('task', sub)}
+                      onDelete={() => deleteTask(sub.id)}
                     />
                   ))}
                 </React.Fragment>
@@ -232,6 +239,8 @@ const TasksPage: React.FC = () => {
                   dragOverId={dragOverId}
                   onToggle={() => toggleTask(sub.id)}
                   onOpenComments={() => openComments('task', sub.id, sub.title)}
+                  onEdit={() => openModal('task', sub)}
+                  onDelete={() => deleteTask(sub.id)}
                 />
               )
             })}
@@ -253,6 +262,8 @@ interface TaskRowProps {
   onToggle: () => void
   onAddSubtask?: () => void
   onOpenComments?: () => void
+  onEdit?: () => void
+  onDelete?: () => void
   onDragStart?: (e: React.DragEvent) => void
   onDragOver?: (e: React.DragEvent) => void
   onDrop?: (e: React.DragEvent) => void
@@ -261,12 +272,16 @@ interface TaskRowProps {
 
 const TaskRow: React.FC<TaskRowProps> = ({
   task, blockers, subtaskProgress, indent, partOf, draggedId, dragOverId, onToggle, onAddSubtask, onOpenComments,
-  onDragStart, onDragOver, onDrop, onDragEnd,
+  onEdit, onDelete, onDragStart, onDragOver, onDrop, onDragEnd,
 }) => {
   const priorityStyle = priorityColors[task.priority] || priorityColors.low
   const isCompleted = task.status === 'completed'
   const blocked = !isCompleted && blockers.length > 0
   const draggable = !!onDragStart
+  const due = getTaskDue(task)
+  const recurrenceLabel = task.recurrence === 'weekly' && task.recurrenceDays && task.recurrenceDays.length > 0
+    ? `Every ${task.recurrenceDays.slice().sort((a, b) => a - b).map(d => WEEKDAY_LABELS[d]).join(', ')}`
+    : recurrenceLabels[task.recurrence]
 
   return (
     <div
@@ -316,7 +331,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
           {task.recurrence && task.recurrence !== 'none' && (
             <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-empire-green/10 text-empire-green">
               <RepeatIcon size={10} />
-              {recurrenceLabels[task.recurrence]}
+              {recurrenceLabel}
             </span>
           )}
           {subtaskProgress && (
@@ -354,9 +369,27 @@ const TaskRow: React.FC<TaskRowProps> = ({
             <PlusIcon size={11} />
           </button>
         )}
-        <span className={`text-[11px] flex items-center gap-1 ${task.due === 'Today' ? 'text-empire-amber' : 'text-empire-text-dim'}`}>
+        {onEdit && (
+          <button
+            onClick={onEdit}
+            title="Edit task"
+            className="w-6 h-6 rounded-md border border-empire-border text-empire-text-dim opacity-0 group-hover:opacity-100 hover:text-empire-green hover:border-empire-border-green transition-all flex items-center justify-center cursor-pointer"
+          >
+            <PencilIcon size={11} />
+          </button>
+        )}
+        {onDelete && (
+          <button
+            onClick={onDelete}
+            title="Delete task"
+            className="w-6 h-6 rounded-md border border-empire-border text-empire-text-dim opacity-0 group-hover:opacity-100 hover:text-empire-red hover:border-empire-red/40 transition-all flex items-center justify-center cursor-pointer"
+          >
+            <TrashIcon size={11} />
+          </button>
+        )}
+        <span className={`text-[11px] flex items-center gap-1 ${due === 'Today' ? 'text-empire-amber' : 'text-empire-text-dim'}`}>
           <ClockIcon size={12} />
-          {task.due}
+          {due}
         </span>
       </div>
     </div>

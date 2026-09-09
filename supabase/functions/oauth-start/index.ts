@@ -1,5 +1,5 @@
 // @ts-nocheck — Deno edge function
-// GET /oauth-start?platform=youtube|instagram|facebook|tiktok
+// GET /oauth-start?platform=youtube|instagram|facebook|tiktok|gmail
 // Returns { url } — the frontend redirects (or opens a popup to) that URL.
 // The platform then redirects back to oauth-callback with a `code`.
 const corsHeaders = {
@@ -41,6 +41,22 @@ Deno.serve((req: Request) => {
       prompt: 'consent',
       scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly',
       state: 'youtube',
+    })
+    return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params}` })
+  }
+
+  if (platform === 'gmail') {
+    const clientId = Deno.env.get('GOOGLE_CLIENT_ID')
+    if (!clientId) return json({ error: 'GOOGLE_CLIENT_ID is not set' }, 400)
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri(),
+      response_type: 'code',
+      access_type: 'offline',
+      prompt: 'consent',
+      // Read-only for now — do not request gmail.send or gmail.modify.
+      scope: 'https://www.googleapis.com/auth/gmail.readonly',
+      state: 'gmail',
     })
     return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params}` })
   }

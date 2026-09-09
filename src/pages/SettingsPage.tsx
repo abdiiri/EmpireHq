@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { UserIcon, ShieldIcon, CreditCardIcon, BellIcon, LinkIcon, GlobeIcon, SunIcon, MoonIcon, CheckIcon, LogOutIcon, TrashIcon, VideoIcon } from '../components/Icons'
-import { user, integrations, notificationSettings } from '../data/mockData'
+import { UserIcon, ShieldIcon, CreditCardIcon, BellIcon, LinkIcon, GlobeIcon, SunIcon, MoonIcon, CheckIcon, LogOutIcon, TrashIcon, VideoIcon, MailIcon } from '../components/Icons'
+import { user as mockUser, integrations, notificationSettings } from '../data/mockData'
 import { useAppState } from '../state/AppState'
+import { useAuth } from '../state/AuthContext'
 import { isBackendConfigured, listOAuthAccounts, startOAuth } from '../lib/backend'
 
 const socialPlatforms: { id: 'youtube' | 'instagram' | 'facebook' | 'tiktok'; label: string }[] = [
@@ -12,8 +13,18 @@ const socialPlatforms: { id: 'youtube' | 'instagram' | 'facebook' | 'tiktok'; la
   { id: 'tiktok', label: 'TikTok' },
 ]
 
+// Gmail is its own separate connection from the social platforms above (its
+// own OAuth scope, its own oauth_accounts row) so a person can connect one
+// without the other — kept in its own card rather than merged into the
+// YouTube/social list.
+const gmailPlatform = { id: 'gmail' as const, label: 'Gmail' }
+
 const SettingsPage: React.FC = () => {
   const { showToast, resetAllData, projects, tasks, contentItems } = useAppState()
+  const { authUser, session, signOut } = useAuth()
+  const displayName = authUser?.name || mockUser.name
+  const displayEmail = authUser?.email || mockUser.email
+  const displayAvatar = authUser?.initials || mockUser.avatar
   const [searchParams, setSearchParams] = useSearchParams()
   const [activeTab, setActiveTab] = useState('profile')
   const [darkMode, setDarkMode] = useState(true)
@@ -44,7 +55,7 @@ const SettingsPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  const handleConnect = (platform: 'youtube' | 'instagram' | 'facebook' | 'tiktok') => {
+  const handleConnect = (platform: 'youtube' | 'instagram' | 'facebook' | 'tiktok' | 'gmail') => {
     if (!isBackendConfigured) {
       showToast('Connect Supabase first — see .env.example and SETUP.md')
       return
@@ -102,7 +113,7 @@ const SettingsPage: React.FC = () => {
           })}
           <div className="h-px bg-empire-border my-2" />
           <button
-            onClick={() => showToast('Signed out (demo mode — nothing to worry about here).')}
+            onClick={() => (session ? signOut() : showToast('Signed out (demo mode — nothing to worry about here).'))}
             className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-empire-red hover:bg-empire-red/10 transition-all text-left w-full cursor-pointer"
           >
             <LogOutIcon size={16} />
@@ -117,33 +128,37 @@ const SettingsPage: React.FC = () => {
               <div className="card">
                 <h3 className="text-sm font-semibold text-white mb-4">Profile Information</h3>
                 <div className="flex items-center gap-4 mb-6">
-                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-empire-green to-empire-green-dim flex items-center justify-center text-2xl font-bold text-empire-bg">
-                    {user.avatar}
-                  </div>
+                  {authUser?.avatarUrl ? (
+                    <img src={authUser.avatarUrl} alt={displayName} className="w-20 h-20 rounded-2xl object-cover" />
+                  ) : (
+                    <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-empire-green to-empire-green-dim flex items-center justify-center text-2xl font-bold text-empire-bg">
+                      {displayAvatar}
+                    </div>
+                  )}
                   <div>
-                    <div className="text-lg font-bold text-white">{user.name}</div>
-                    <div className="text-sm text-empire-text-muted">{user.email}</div>
-                    <div className="text-xs text-empire-text-dim mt-1">{user.bio}</div>
+                    <div className="text-lg font-bold text-white">{displayName}</div>
+                    <div className="text-sm text-empire-text-muted">{displayEmail}</div>
+                    <div className="text-xs text-empire-text-dim mt-1">{mockUser.bio}</div>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="text-xs text-empire-text-muted mb-1 block">Full Name</label>
-                    <input type="text" defaultValue={user.name} className="w-full h-10 bg-empire-bg-tertiary border border-empire-border rounded-xl px-3 text-sm text-white outline-none focus:border-empire-border-green transition-all" />
+                    <input type="text" value={displayName} disabled={!!session} readOnly={!!session} className="w-full h-10 bg-empire-bg-tertiary border border-empire-border rounded-xl px-3 text-sm text-white outline-none focus:border-empire-border-green transition-all disabled:opacity-60 disabled:cursor-not-allowed" />
                   </div>
                   <div>
                     <label className="text-xs text-empire-text-muted mb-1 block">Email</label>
-                    <input type="email" defaultValue={user.email} className="w-full h-10 bg-empire-bg-tertiary border border-empire-border rounded-xl px-3 text-sm text-white outline-none focus:border-empire-border-green transition-all" />
+                    <input type="email" value={displayEmail} disabled={!!session} readOnly={!!session} className="w-full h-10 bg-empire-bg-tertiary border border-empire-border rounded-xl px-3 text-sm text-white outline-none focus:border-empire-border-green transition-all disabled:opacity-60 disabled:cursor-not-allowed" />
                   </div>
                   <div>
                     <label className="text-xs text-empire-text-muted mb-1 block">Bio</label>
-                    <input type="text" defaultValue={user.bio} className="w-full h-10 bg-empire-bg-tertiary border border-empire-border rounded-xl px-3 text-sm text-white outline-none focus:border-empire-border-green transition-all" />
+                    <input type="text" defaultValue={mockUser.bio} className="w-full h-10 bg-empire-bg-tertiary border border-empire-border rounded-xl px-3 text-sm text-white outline-none focus:border-empire-border-green transition-all" />
                   </div>
                   <div>
                     <label className="text-xs text-empire-text-muted mb-1 block">Timezone</label>
                     <div className="flex items-center gap-2 h-10 bg-empire-bg-tertiary border border-empire-border rounded-xl px-3 text-sm text-white">
                       <GlobeIcon size={14} />
-                      {user.timezone}
+                      {mockUser.timezone}
                     </div>
                   </div>
                 </div>
@@ -209,6 +224,43 @@ const SettingsPage: React.FC = () => {
                     )
                   })}
                 </div>
+              </div>
+
+              <div className="card">
+                <div className="flex items-center justify-between mb-1">
+                  <h3 className="text-sm font-semibold text-white">Gmail</h3>
+                </div>
+                <p className="text-xs text-empire-text-muted mb-4">
+                  Read-only access used to show your real messages in the Inbox. Separate from the YouTube connection above — connect or disconnect either independently.
+                </p>
+                {(() => {
+                  const account = socialAccounts.find(a => a.platform === 'gmail')
+                  return (
+                    <div className="flex items-center justify-between p-3 rounded-xl bg-empire-bg-tertiary border border-empire-border hover:border-empire-border-green transition-all">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-empire-bg-secondary border border-empire-border flex items-center justify-center text-empire-text-secondary">
+                          <MailIcon size={16} />
+                        </div>
+                        <div>
+                          <div className="text-sm font-medium text-white">{gmailPlatform.label}</div>
+                          <div className="text-xs text-empire-text-muted">
+                            {account ? `Connected ${new Date(account.connected_at).toLocaleDateString()}` : 'Not connected'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleConnect(gmailPlatform.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          account
+                            ? 'bg-empire-green/15 text-empire-green hover:bg-empire-green/25'
+                            : 'bg-empire-bg-secondary border border-empire-border text-empire-text-muted hover:text-white hover:border-empire-border-green'
+                        }`}
+                      >
+                        {account ? 'Reconnect' : 'Connect'}
+                      </button>
+                    </div>
+                  )
+                })()}
               </div>
 
               <div className="card">
@@ -310,11 +362,11 @@ const SettingsPage: React.FC = () => {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="p-3 rounded-xl bg-empire-bg-tertiary border border-empire-border">
                     <div className="text-xs text-empire-text-muted mb-1">Member Since</div>
-                    <div className="text-sm font-semibold text-white">{user.memberSince}</div>
+                    <div className="text-sm font-semibold text-white">{mockUser.memberSince}</div>
                   </div>
                   <div className="p-3 rounded-xl bg-empire-bg-tertiary border border-empire-border">
                     <div className="text-xs text-empire-text-muted mb-1">Plan</div>
-                    <div className="text-sm font-semibold text-empire-green">{user.plan}</div>
+                    <div className="text-sm font-semibold text-empire-green">{mockUser.plan}</div>
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-empire-bg-tertiary border border-empire-border">
@@ -364,16 +416,18 @@ const SettingsPage: React.FC = () => {
                     <div className="flex items-center gap-3">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-empire-amber"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                       <div>
-                        <div className="text-sm font-medium text-white">Change Password</div>
-                        <div className="text-xs text-empire-text-muted">Keep your account secure with a strong password</div>
+                        <div className="text-sm font-medium text-white">{session ? 'Sign-in method' : 'Change Password'}</div>
+                        <div className="text-xs text-empire-text-muted">{session ? 'Managed by Google — no password to reset here' : 'Keep your account secure with a strong password'}</div>
                       </div>
                     </div>
-                    <button
-                      onClick={() => showToast(`Password reset link sent to ${user.email}`)}
-                      className="px-3 py-1.5 rounded-lg bg-empire-bg-secondary border border-empire-border text-empire-text-muted text-xs font-semibold hover:text-white hover:border-empire-border-green transition-all cursor-pointer"
-                    >
-                      Update
-                    </button>
+                    {!session && (
+                      <button
+                        onClick={() => showToast(`Password reset link sent to ${displayEmail}`)}
+                        className="px-3 py-1.5 rounded-lg bg-empire-bg-secondary border border-empire-border text-empire-text-muted text-xs font-semibold hover:text-white hover:border-empire-border-green transition-all cursor-pointer"
+                      >
+                        Update
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

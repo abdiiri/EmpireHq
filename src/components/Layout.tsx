@@ -4,10 +4,13 @@ import {
   CrownIcon, HomeIcon, MailIcon, VideoIcon, RocketIcon,
   CalendarIcon, BarChart3Icon, CheckSquareIcon, ZapIcon, SettingsIcon,
   SearchIcon, BellIcon, PlusIcon, SparklesIcon,
-  TrendingUpIcon, RocketIcon as ProjectIcon, ZapIcon as AutomationIcon
+  TrendingUpIcon, RocketIcon as ProjectIcon, ZapIcon as AutomationIcon,
+  LogOutIcon
 } from './Icons'
 import { useAppState } from '../state/AppState'
-import { user } from '../data/mockData'
+import { useAuth } from '../state/AuthContext'
+import { getTaskDue } from '../lib/taskDates'
+import { user as mockUser } from '../data/mockData'
 
 const navItems = [
   { id: 'home', label: 'Home', icon: HomeIcon, path: '/' },
@@ -36,7 +39,10 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
 export const Sidebar: React.FC = () => {
   const location = useLocation()
   const { emails } = useAppState()
+  const { authUser, session, signOut } = useAuth()
   const unreadEmails = emails.filter(e => e.unread).length
+  const displayName = authUser?.name || mockUser.name
+  const displayAvatar = authUser?.initials || mockUser.avatar
 
   return (
     <aside className="w-[240px] h-screen bg-empire-bg-secondary border-r border-empire-border flex flex-col flex-shrink-0 z-50">
@@ -79,16 +85,29 @@ export const Sidebar: React.FC = () => {
       </nav>
 
       {/* User Card */}
-      <div className="px-2.5 pb-3">
+      <div className="px-2.5 pb-3 flex flex-col gap-1.5">
         <Link to="/settings" className="mx-2 p-3 rounded-xl bg-empire-bg-tertiary border border-empire-border flex items-center gap-2.5 cursor-pointer transition-all duration-150 hover:border-empire-border-green hover:shadow-[0_0_8px_rgba(34,197,94,0.1)]">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-empire-green to-empire-green-dim flex items-center justify-center font-bold text-[13px] text-empire-bg flex-shrink-0">
-            {user.avatar}
-          </div>
+          {authUser?.avatarUrl ? (
+            <img src={authUser.avatarUrl} alt={displayName} className="w-9 h-9 rounded-full flex-shrink-0 object-cover" />
+          ) : (
+            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-empire-green to-empire-green-dim flex items-center justify-center font-bold text-[13px] text-empire-bg flex-shrink-0">
+              {displayAvatar}
+            </div>
+          )}
           <div className="flex-1 min-w-0">
-            <div className="text-[13px] font-semibold text-white truncate">{user.name}</div>
-            <div className="text-[11px] text-empire-green font-medium">{user.plan}</div>
+            <div className="text-[13px] font-semibold text-white truncate">{displayName}</div>
+            <div className="text-[11px] text-empire-green font-medium">{mockUser.plan}</div>
           </div>
         </Link>
+        {session && (
+          <button
+            onClick={() => signOut()}
+            className="mx-2 flex items-center gap-2 px-3 py-2 rounded-xl text-[12px] font-medium text-empire-text-dim hover:text-empire-red hover:bg-empire-red/10 transition-all cursor-pointer"
+          >
+            <LogOutIcon size={14} />
+            Sign out
+          </button>
+        )}
       </div>
     </aside>
   )
@@ -114,7 +133,7 @@ const SearchDropdown: React.FC<{ query: string; onNavigate: (path: string) => vo
     ...tasks
       .filter(t => t.title.toLowerCase().includes(q) || t.project.toLowerCase().includes(q))
       .slice(0, 4)
-      .map(t => ({ id: `task-${t.id}`, type: 'Task', label: t.title, sublabel: `${t.project} · ${t.due}`, path: '/tasks' })),
+      .map(t => ({ id: `task-${t.id}`, type: 'Task', label: t.title, sublabel: `${t.project} · ${getTaskDue(t)}`, path: '/tasks' })),
     ...projects
       .filter(p => p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q))
       .slice(0, 4)
@@ -217,6 +236,7 @@ export const TopBar: React.FC = () => {
   const location = useLocation()
   const navigate = useNavigate()
   const { showToast, notifications, openModal } = useAppState()
+  const { authUser } = useAuth()
   const pageInfo = pageTitles[location.pathname] || { title: 'Empire HQ', subtitle: '' }
   const [searchFocused, setSearchFocused] = useState(false)
   const [searchValue, setSearchValue] = useState('')
@@ -319,9 +339,13 @@ export const TopBar: React.FC = () => {
         {/* Avatar */}
         <div
           onClick={() => navigate('/settings')}
-          className="w-9 h-9 rounded-full bg-gradient-to-br from-empire-green to-empire-green-dim flex items-center justify-center font-bold text-[13px] text-empire-bg cursor-pointer border-2 border-empire-border-green hover:shadow-[0_0_12px_rgba(34,197,94,0.4)] transition-all"
+          className="w-9 h-9 rounded-full bg-gradient-to-br from-empire-green to-empire-green-dim flex items-center justify-center font-bold text-[13px] text-empire-bg cursor-pointer border-2 border-empire-border-green hover:shadow-[0_0_12px_rgba(34,197,94,0.4)] transition-all overflow-hidden"
         >
-          {user.avatar}
+          {authUser?.avatarUrl ? (
+            <img src={authUser.avatarUrl} alt={authUser.name} className="w-full h-full object-cover" />
+          ) : (
+            authUser?.initials || mockUser.avatar
+          )}
         </div>
       </div>
     </header>

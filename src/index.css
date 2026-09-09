@@ -99,3 +99,18 @@
     @apply border-empire-border-green text-white;
   }
 }
+
+/* Rendered/sanitized Gmail message bodies (dangerouslySetInnerHTML in
+   InboxPage) — email HTML often has fixed pixel widths and inline images
+   that would otherwise overflow the reader panel. */
+.email-body-html img {
+  max-width: 100%;
+  height: auto;
+}
+.email-body-html table {
+  max-width: 100%;
+}
+.email-body-html a {
+  color: #22c55e;
+  text-decoration: underline;
+}

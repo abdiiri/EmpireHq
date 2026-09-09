@@ -10,11 +10,18 @@ import {
 } from '../data/mockData'
 import { loadPersisted, savePersisted, clearPersisted } from './persist'
 import { isBackendConfigured, subscribeToAutomationOutbox, fetchUnconsumedOutbox, markOutboxConsumed, logActivity, runAutomation as runAutomationBackend } from '../lib/backend'
+import { todayDate, toISODate, parseISODate, nextWeekdayOccurrence, formatDueDate } from '../lib/taskDates'
 
 export type Task = typeof initialTasks[number]
 export type Project = typeof initialProjects[number]
 export type CalendarEventT = typeof initialCalendarEvents[number]
-export type EmailT = typeof initialEmails[number]
+export type EmailT = typeof initialEmails[number] & {
+  // Present only for real Gmail-backed messages (see InboxPage's
+  // mapGmailMessage) — the numeric `id` field is a stable hash used for
+  // star/archive/delete, but fetching the full message body needs
+  // Gmail's actual message id string, so we carry it alongside.
+  gmailId?: string
+}
 export type ContentItemT = typeof initialContentItems[number]
 export type AutomationT = typeof initialAutomations[number]
 export type NotificationT = typeof initialNotifications[number]
@@ -50,7 +57,9 @@ interface AppStateValue {
   contentItems: ContentItemT[]
   automations: AutomationT[]
 
-  addTask: (data: { title: string; category: string; priority: string; due: string; project: string; parentId?: number | null; dependsOn?: number[]; recurrence?: string }) => void
+  addTask: (data: { title: string; category: string; priority: string; due: string; project: string; parentId?: number | null; dependsOn?: number[]; recurrence?: string; recurrenceDays?: number[]; startDate?: string }) => void
+  updateTask: (id: number, data: { title: string; category: string; priority: string; due: string; project: string; parentId?: number | null; dependsOn?: number[]; recurrence?: string; recurrenceDays?: number[] }) => void
+  deleteTask: (id: number) => void
   toggleTask: (id: number) => void
   reorderTasks: (draggedId: number, targetId: number) => void
 
@@ -62,9 +71,11 @@ interface AppStateValue {
   toggleProjectChecklistItem: (projectId: number, itemId: number) => void
   removeProjectChecklistItem: (projectId: number, itemId: number) => void
 
-  addEvent: (data: { title: string; day: number | string; time: string; duration: string; type: string; recurrence?: string }) => void
+  addEvent: (data: { title: string; day: number | string; time: string; duration: string; type: string; recurrence?: string; recurrenceDays?: number[]; startDate?: string; endDate?: string }) => void
+  updateEvent: (id: number, data: { title: string; day: number | string; time: string; duration: string; type: string; recurrence?: string; recurrenceDays?: number[]; startDate?: string; endDate?: string }) => void
+  deleteEvent: (id: number) => void
 
-  addContentItem: (data: { title: string; platform: string; status: string }) => void
+  addContentItem: (data: { title: string; platform: string; status: string; mediaUrl?: string }) => void
 
   addAutomation: (data: { name: string; trigger: string; action: string }) => void
   toggleAutomation: (id: number) => void
@@ -73,6 +84,9 @@ interface AppStateValue {
   archiveEmail: (id: number) => void
   deleteEmail: (id: number) => void
   sendEmail: (data: { to: string; subject: string; message: string; inReplyTo?: number | null }) => void
+  // Lets InboxPage swap the mock/local emails for real fetched Gmail
+  // messages (mapped into EmailT shape) once Gmail is connected.
+  setEmails: (emails: EmailT[]) => void
 
   toasts: Toast[]
   showToast: (message: string) => void
@@ -144,11 +158,47 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         parentId: data.parentId ?? null,
         dependsOn: data.dependsOn ?? [],
         recurrence: (data.recurrence as Task['recurrence']) ?? 'none',
+        recurrenceDays: data.recurrenceDays ?? [],
+        // Recurring-on-specific-weekdays tasks are anchored to the day
+        // they're created — this is what stops them from appearing on any
+        // day before that.
+        startDate: data.startDate ?? toISODate(todayDate()),
       },
       ...prev,
     ])
     showToast(data.parentId ? `Subtask added: "${data.title}"` : `Task added: "${data.title}"`)
     if (isBackendConfigured) logActivity('task', `New task: "${data.title}"`, data.project)
+  }
+  const updateTask: AppStateValue['updateTask'] = (id, data) => {
+    setTasks(prev => prev.map(t => t.id === id ? {
+      ...t,
+      title: data.title,
+      category: data.category,
+      priority: data.priority,
+      due: data.due,
+      project: data.project,
+      parentId: data.parentId ?? null,
+      dependsOn: data.dependsOn ?? [],
+      recurrence: (data.recurrence as Task['recurrence']) ?? 'none',
+      recurrenceDays: data.recurrence === 'weekly' ? (data.recurrenceDays ?? []) : [],
+    } : t))
+    showToast(`Task updated: "${data.title}"`)
+  }
+  const deleteTask = (id: number) => {
+    setTasks(prev => {
+      const task = prev.find(t => t.id === id)
+      if (!task) return prev
+      // Deleting a task also removes any subtasks under it, and clears it
+      // from any other task's "depends on" list so nothing is left blocked
+      // on a task that no longer exists.
+      const removedIds = new Set([id, ...prev.filter(t => t.parentId === id).map(t => t.id)])
+      return prev
+        .filter(t => !removedIds.has(t.id))
+        .map(t => (t.dependsOn || []).some(d => removedIds.has(d))
+          ? { ...t, dependsOn: t.dependsOn.filter(d => !removedIds.has(d)) }
+          : t)
+    })
+    showToast('Task deleted')
   }
   const toggleTask = (id: number) => {
     setTasks(prev => {
@@ -174,11 +224,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Recurring tasks spawn their next occurrence once completed.
       if (task.status !== 'completed' && task.recurrence && task.recurrence !== 'none') {
         const newId = ++idCounter
+        let nextDue = task.due
+        if (task.recurrence === 'daily') {
+          nextDue = 'Tomorrow'
+        } else if (task.recurrence === 'weekly' && task.recurrenceDays && task.recurrenceDays.length > 0) {
+          const start = task.startDate ? parseISODate(task.startDate) : todayDate()
+          const occurrence = nextWeekdayOccurrence(todayDate(), task.recurrenceDays, start, true)
+          if (occurrence) nextDue = formatDueDate(occurrence)
+        }
         next.unshift({
           ...task,
           id: newId,
           status: 'pending',
-          due: task.recurrence === 'daily' ? 'Tomorrow' : task.due,
+          due: nextDue,
         })
         showToast(`"${task.title}" completed — next occurrence scheduled (${task.recurrence})`)
       }
@@ -274,6 +332,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }
 
   const addEvent: AppStateValue['addEvent'] = (data) => {
+    const startDate = data.startDate || toISODate(todayDate())
     setCalendarEvents(prev => [
       {
         id: ++idCounter,
@@ -281,17 +340,43 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         time: data.time,
         duration: data.duration || '30 min',
         type: data.type,
-        day: Number(data.day),
+        day: data.day != null && data.day !== '' ? Number(data.day) : parseISODate(startDate).getDate(),
         recurrence: (data.recurrence as CalendarEventT['recurrence']) ?? 'none',
+        recurrenceDays: data.recurrenceDays ?? [],
+        startDate,
+        endDate: data.recurrence && data.recurrence !== 'none' ? (data.endDate || undefined) : undefined,
       },
       ...prev,
     ])
     showToast(`Event added: "${data.title}"`)
   }
+  const updateEvent: AppStateValue['updateEvent'] = (id, data) => {
+    setCalendarEvents(prev => prev.map(e => {
+      if (e.id !== id) return e
+      const startDate = data.startDate || e.startDate || toISODate(todayDate())
+      return {
+        ...e,
+        title: data.title,
+        time: data.time,
+        duration: data.duration || '30 min',
+        type: data.type,
+        day: data.day != null && data.day !== '' ? Number(data.day) : parseISODate(startDate).getDate(),
+        recurrence: (data.recurrence as CalendarEventT['recurrence']) ?? 'none',
+        recurrenceDays: data.recurrence === 'weekly' ? (data.recurrenceDays ?? []) : [],
+        startDate,
+        endDate: data.recurrence && data.recurrence !== 'none' ? (data.endDate || undefined) : undefined,
+      }
+    }))
+    showToast(`Event updated: "${data.title}"`)
+  }
+  const deleteEvent = (id: number) => {
+    setCalendarEvents(prev => prev.filter(e => e.id !== id))
+    showToast('Event deleted')
+  }
 
   const addContentItem: AppStateValue['addContentItem'] = (data) => {
     setContentItems(prev => [
-      { id: ++idCounter, title: data.title, platform: data.platform, views: '—', engagement: '—', status: data.status, date: 'Just now', duration: '—' },
+      { id: ++idCounter, title: data.title, platform: data.platform, views: '—', engagement: '—', status: data.status, date: 'Just now', duration: '—', thumbnail: data.mediaUrl || undefined },
       ...prev,
     ])
     showToast(`Content added: "${data.title}"`)
@@ -325,7 +410,21 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setEmails(prev => prev.filter(e => e.id !== id))
     showToast('Email deleted')
   }
+  // Opens Gmail's compose view pre-filled with the drafted message rather
+  // than actually sending anything ourselves — this app only has
+  // gmail.readonly access, no send scope. The person still has to hit
+  // Send inside Gmail themselves. Note: Gmail's compose URL can't thread
+  // a reply into the original conversation — it opens as a new message
+  // with a "Re:" subject, not nested under the original thread.
+  const buildGmailComposeUrl = (to: string, subject: string, body: string) => {
+    const params = new URLSearchParams({ view: 'cm', fs: '1', to, su: subject, body })
+    return `https://mail.google.com/mail/?${params.toString()}`
+  }
+
   const sendEmail: AppStateValue['sendEmail'] = (data) => {
+    const composeUrl = buildGmailComposeUrl(data.to || '', data.subject || '', data.message || '')
+    window.open(composeUrl, '_blank', 'noopener,noreferrer')
+
     if (data.inReplyTo != null) {
       setEmails(prev => prev.map(e => {
         if (e.id !== data.inReplyTo) return e
@@ -338,10 +437,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ],
         }
       }))
-      showToast(`Reply sent to ${data.to || 'recipient'}`)
+      showToast(`Opening Gmail to send your reply to ${data.to || 'recipient'}…`)
       return
     }
-    showToast(`Email sent to ${data.to || 'recipient'}`)
+    showToast(`Opening Gmail to send to ${data.to || 'recipient'}…`)
   }
 
   const markNotificationRead = (id: number) => {
@@ -410,13 +509,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const value: AppStateValue = {
     tasks, projects, calendarEvents, emails, contentItems, automations,
-    addTask, toggleTask, reorderTasks,
+    addTask, updateTask, deleteTask, toggleTask, reorderTasks,
     addProject, cycleProjectStatus, setProjectStatus, moveProject,
     addProjectChecklistItem, toggleProjectChecklistItem, removeProjectChecklistItem,
-    addEvent,
+    addEvent, updateEvent, deleteEvent,
     addContentItem,
     addAutomation, toggleAutomation,
-    toggleEmailStar, archiveEmail, deleteEmail, sendEmail,
+    toggleEmailStar, archiveEmail, deleteEmail, sendEmail, setEmails,
     toasts, showToast,
     notifications, markNotificationRead, markAllNotificationsRead,
     resetAllData,

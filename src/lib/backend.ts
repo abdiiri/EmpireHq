@@ -13,8 +13,9 @@ export interface ChatMessage {
 
 // Multi-turn chat with Empire AI — sends the whole message history each time
 // since the edge function itself is stateless between calls. `context` is an
-// optional snapshot of the user's real data (tasks/projects/emails/etc) so
-// the model can actually answer questions like "how many projects do I have".
+// optional plain-text snapshot of the user's real tasks/projects/etc so the
+// model can answer factual questions (counts, names, statuses) accurately
+// instead of guessing or claiming it has no access to the data.
 export const chatWithEmpireAI = (messages: ChatMessage[], context?: string) =>
   invokeFunction<{ text: string }>('ai-assist', { kind: 'chat', input: { messages, context } })
 
@@ -53,10 +54,36 @@ export const listOAuthAccounts = async () => {
   return data
 }
 
-export const startOAuth = async (platform: 'youtube' | 'instagram' | 'facebook' | 'tiktok') => {
+export const startOAuth = async (platform: 'youtube' | 'instagram' | 'facebook' | 'tiktok' | 'gmail') => {
   const { url } = await invokeFunction<{ url: string }>(`oauth-start?platform=${platform}`, undefined, 'GET')
-  window.open(url, '_blank', 'noopener,noreferrer')
+  // Redirect the CURRENT tab (not a new one) so the oauth-callback redirect
+  // back to {APP_URL}/settings?connected=... lands here too — otherwise the
+  // success/error state shows up in a separate tab and this one is left
+  // showing stale "Not connected" data until manually refreshed.
+  window.location.href = url
 }
+
+// ── Gmail ─────────────────────────────────────────────────────────────────
+export interface GmailMessage {
+  id: string
+  threadId: string
+  from: string
+  subject: string
+  snippet: string
+  date: string
+  unread: boolean
+}
+export const fetchGmailMessages = () =>
+  invokeFunction<{ messages: GmailMessage[] }>('fetch-gmail-messages', undefined, 'GET')
+
+export interface GmailMessageBody {
+  id: string
+  html: string
+  text: string
+}
+export const fetchGmailMessageBody = (messageId: string) =>
+  invokeFunction<GmailMessageBody>('fetch-gmail-message-body', { messageId })
+
 
 // ── Analytics ────────────────────────────────────────────────────────────────
 export const syncAnalytics = () => invokeFunction('analytics-sync')

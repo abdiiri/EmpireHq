@@ -1,6 +1,6 @@
-import React, { useState, useRef } from 'react'
+import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { VideoIcon, PlayIcon, EyeIcon, HeartIcon, UploadIcon, PlusIcon, TrendingUpIcon } from '../components/Icons'
+import { VideoIcon, PlayIcon, EyeIcon, HeartIcon, PlusIcon, TrendingUpIcon } from '../components/Icons'
 import { contentCalendar } from '../data/mockData'
 import { useAppState } from '../state/AppState'
 
@@ -21,10 +21,9 @@ const getCategory = (item: { status: string }) => (item.status === 'draft' ? 'id
 
 const ContentPage: React.FC = () => {
   const navigate = useNavigate()
-  const { contentItems, addContentItem, openModal } = useAppState()
+  const { contentItems, openModal } = useAppState()
   const [activeTab, setActiveTab] = useState('all-content')
   const [activeDay, setActiveDay] = useState('Wed')
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const tabs = ['All Content', 'Videos', 'Images', 'Documents', 'Ideas']
 
   const filteredItems = activeTab === 'all-content'
@@ -42,19 +41,8 @@ const ContentPage: React.FC = () => {
     { label: 'Drafts', value: String(draftCount) },
   ]
 
-  const handleUploadClick = () => fileInputRef.current?.click()
-  const handleFileChosen = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      addContentItem({ title: file.name.replace(/\.[^/.]+$/, ''), platform: 'youtube', status: 'draft' })
-    }
-    e.target.value = ''
-  }
-
   return (
     <div className="animate-fade-in space-y-5">
-      <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChosen} />
-
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex gap-0.5 bg-empire-bg-tertiary rounded-xl p-0.5 border border-empire-border">
@@ -73,10 +61,6 @@ const ContentPage: React.FC = () => {
           ))}
         </div>
         <div className="flex gap-2">
-          <button onClick={handleUploadClick} className="btn-ghost text-xs">
-            <UploadIcon size={14} />
-            Upload
-          </button>
           <button onClick={() => openModal('content')} className="btn-primary text-xs">
             <PlusIcon size={14} />
             New Content
@@ -115,8 +99,16 @@ const ContentPage: React.FC = () => {
               return (
                 <div key={item.id} className="card p-0 overflow-hidden cursor-pointer hover:border-empire-border-green hover:-translate-y-0.5 hover:shadow-[0_12px_40px_rgba(0,0,0,0.3),0_0_20px_rgba(34,197,94,0.06)] transition-all">
                   <div className="w-full h-40 bg-gradient-to-br from-empire-bg-tertiary to-empire-bg-secondary flex items-center justify-center relative overflow-hidden">
+                    {item.thumbnail ? (
+                      /\.(mp4|mov|webm|m4v)(\?.*)?$/i.test(item.thumbnail) ? (
+                        <video src={item.thumbnail} className="absolute inset-0 w-full h-full object-cover" muted playsInline preload="metadata" />
+                      ) : (
+                        <img src={item.thumbnail} alt={item.title} className="absolute inset-0 w-full h-full object-cover" />
+                      )
+                    ) : (
+                      <VideoIcon size={40} className="text-empire-text-dim relative z-10" />
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/60" />
-                    <VideoIcon size={40} className="text-empire-text-dim relative z-10" />
                     <span className={`absolute top-2.5 left-2.5 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider z-20 ${platformStyle.bg} ${platformStyle.text}`}>
                       {item.platform}
                     </span>

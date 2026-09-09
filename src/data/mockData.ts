@@ -1,7 +1,7 @@
 export const user = {
-  name: 'Alex Empire',
-  email: 'alex@empirehq.com',
-  avatar: 'AE',
+  name: 'Mesut',
+  email: 'mesut@empirehq.com',
+  avatar: 'ME',
   plan: 'Pro Plan',
   timezone: 'GMT +3:00 Nairobi',
   bio: 'Building my empire one day at a time.',
@@ -51,6 +51,7 @@ export type ContentItem = {
   status: string
   date: string
   duration: string
+  thumbnail?: string
 }
 
 export const contentItems: ContentItem[] = []
@@ -95,6 +96,18 @@ export type CalendarEventItem = {
   type: string
   day: number
   recurrence: RecurrenceFreq
+  // Used when recurrence === 'weekly': which weekdays it repeats on
+  // (0 = Sunday .. 6 = Saturday). Empty/undefined falls back to the plain
+  // day-of-month `day` field instead of computing live occurrences.
+  recurrenceDays: number[]
+  // ISO date (YYYY-MM-DD) the event occurs on (recurrence === 'none'), or
+  // the date the series starts on/was created on for recurring events. A
+  // weekday-based recurrence never shows an occurrence earlier than this.
+  startDate: string
+  // Optional ISO date (YYYY-MM-DD) after which a recurring event stops
+  // showing up. Ignored when recurrence is 'none'. Undefined/empty means
+  // the series repeats indefinitely.
+  endDate?: string
 }
 
 export const calendarEvents: CalendarEventItem[] = []
@@ -113,6 +126,13 @@ export type TaskItem = {
   parentId: number | null
   dependsOn: number[]
   recurrence: RecurrenceFreq
+  // Used when recurrence === 'weekly': which weekdays it repeats on
+  // (0 = Sunday .. 6 = Saturday). Empty/undefined falls back to the plain
+  // `due` field instead of computing a live date.
+  recurrenceDays: number[]
+  // ISO date (YYYY-MM-DD) the task/series was created on. A weekday-based
+  // recurrence never computes an occurrence earlier than this.
+  startDate: string
 }
 
 export const tasks: TaskItem[] = []
